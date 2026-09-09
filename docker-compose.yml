@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: em_imi_postgres
+    restart: unless-stopped
+    command: postgres -c lc_messages=C
+    env_file:
+      - .env
+    ports:
+      - "5433:5432"
+    volumes:
+      - em_imi_pgdata:/var/lib/postgresql/data
+      - ./sql/init:/docker-entrypoint-initdb.d
+
+volumes:
+  em_imi_pgdata:
