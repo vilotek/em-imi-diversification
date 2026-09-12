@@ -1,7 +1,6 @@
 """
-Wspólny moduł do łączenia z bazą i wczytywania zapytań SQL z plików.
-Importowany przez wszystkie notatniki -- jedno źródło prawdy,
-żeby connection string nie był powielony w czterech miejscach.
+Module to connect to database which every file is using
+
 """
 
 import os

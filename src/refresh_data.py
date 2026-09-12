@@ -1,6 +1,7 @@
 import yfinance as yf
 import pandas as pd
 from sqlalchemy import text
+from utils import retry, setup_logging
 
 from db import get_engine
 
@@ -11,6 +12,14 @@ INSTRUMENTS = {
     "SXR8.DE": 2,
     "VWCE.DE": 3,
 }
+
+
+@retry(times=3, delay=3.0)
+def _download(ticker: str, start: str) -> pd.DataFrame:
+    df = yf.download(ticker, start=start, auto_adjust=False, progress=False)
+    if df is None:
+        raise RuntimeError(f"yfinance returned None for {ticker}")
+    return df
 
 
 def refresh_instrument(ticker: str, instrument_id: int) -> None:
@@ -25,10 +34,13 @@ def refresh_instrument(ticker: str, instrument_id: int) -> None:
         if last_date
         else "2013-01-01"
     )
+    if last_date and last_date >= pd.Timestamp.today().date():
+        print(f"{ticker}: already up to date (last row: {last_date})")
+        return
 
-    df = yf.download(ticker, start=start, auto_adjust=False, progress=False)
+    df = _download(ticker, start=start)
     if df.empty:
-        print(f"{ticker}: brak nowych danych (ostatnia w bazie: {last_date})")
+        print(f"{ticker}: no new data (latest in DB: {last_date})")
         return
 
     if isinstance(df.columns, pd.MultiIndex):
@@ -64,15 +76,17 @@ def refresh_instrument(ticker: str, instrument_id: int) -> None:
     dropped = before - len(df)
     if dropped:
         print(
-            f"{ticker}: pominięto {dropped} niekompletnych wierszy (prawdopodobnie trwająca sesja)"
+            print(
+                f"{ticker}: skipped {dropped} incomplete rows (likely an open session)"
+            )
         )
 
     if df.empty:
-        print(f"{ticker}: po odfiltrowaniu nie zostały żadne kompletne wiersze")
+        print(f"{ticker}: no complete rows left after filtering")
         return
 
     df.to_sql("prices_daily", ENGINE, if_exists="append", index=False)
-    print(f"{ticker}: dodano {len(df)} nowych wierszy")
+    print(f"{ticker}: added {len(df)} new rows")
 
 
 def refresh_materialized_views() -> None:
