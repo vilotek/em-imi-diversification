@@ -36,8 +36,9 @@ SERIES = {
 
 
 def _insert_ignore_duplicates(table, conn, keys, data_iter):
-
-    stmt = insert(table.table).values(list(data_iter))
+    """to_sql `method=` callable: ON CONFLICT DO NOTHING on (indicator_code, obs_date)."""
+    data = [dict(zip(keys, row)) for row in data_iter]
+    stmt = insert(table.table).values(data)
     stmt = stmt.on_conflict_do_nothing(index_elements=["indicator_code", "obs_date"])
     conn.execute(stmt)
 

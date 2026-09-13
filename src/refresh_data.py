@@ -1,6 +1,7 @@
 import yfinance as yf
 import pandas as pd
 from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
 from utils import retry, setup_logging
 
 from db import get_engine
@@ -8,9 +9,9 @@ from db import get_engine
 ENGINE = get_engine()
 
 INSTRUMENTS = {
-    "IS3N.DE": 1,
-    "SXR8.DE": 2,
-    "VWCE.DE": 3,
+    "EIMI.L": 1,
+    "CSPX.L": 2,
+    "VWRA.L": 3,
 }
 
 
@@ -20,6 +21,14 @@ def _download(ticker: str, start: str) -> pd.DataFrame:
     if df is None:
         raise RuntimeError(f"yfinance returned None for {ticker}")
     return df
+
+
+def _insert_ignore_duplicates(table, conn, keys, data_iter):
+    """to_sql `method=` callable: ON CONFLICT DO NOTHING on (instrument_id, trade_date)."""
+    data = [dict(zip(keys, row)) for row in data_iter]
+    stmt = insert(table.table).values(data)
+    stmt = stmt.on_conflict_do_nothing(index_elements=["instrument_id", "trade_date"])
+    conn.execute(stmt)
 
 
 def refresh_instrument(ticker: str, instrument_id: int) -> None:
@@ -85,7 +94,13 @@ def refresh_instrument(ticker: str, instrument_id: int) -> None:
         print(f"{ticker}: no complete rows left after filtering")
         return
 
-    df.to_sql("prices_daily", ENGINE, if_exists="append", index=False)
+    df.to_sql(
+        "prices_daily",
+        ENGINE,
+        if_exists="append",
+        index=False,
+        method=_insert_ignore_duplicates,
+    )
     print(f"{ticker}: added {len(df)} new rows")
 
 

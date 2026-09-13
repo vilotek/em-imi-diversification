@@ -21,7 +21,6 @@ def get_engine():
 
 
 def run_query(sql_path: str, engine=None) -> pd.DataFrame:
-    """Wczytuje zapytanie z pliku .sql i zwraca wynik jako DataFrame."""
     engine = engine or get_engine()
     with open(sql_path, "r", encoding="utf-8") as f:
         query = f.read()

@@ -17,6 +17,8 @@ import sys
 
 import pandas as pd
 from sqlalchemy import text
+import re
+from datetime import datetime
 
 from db import get_engine
 
@@ -44,7 +46,19 @@ def load_holdings_csv(
     df[weight_col] = pd.to_numeric(df[weight_col], errors="coerce")
     df = df.dropna(subset=[weight_col])
 
-    snapshot_date = snapshot_date or pd.Timestamp.today().normalize()
+    if snapshot_date is None:
+        header_text = " ".join(lines[:5])
+        match = re.search(
+            r'as of,?\s*"?(\d{1,2})/(\w+)/(\d{4})"?', header_text, re.IGNORECASE
+        )
+        if match:
+            day, month, year = match.groups()
+            month = month[:3]  # "Sept" -> "Sep"
+            snapshot_date = pd.Timestamp(
+                datetime.strptime(f"{day}/{month}/{year}", "%d/%b/%Y")
+            )
+        else:
+            snapshot_date = pd.Timestamp.today().normalize()
 
     # "ALL" is a sentinel so both rollups fit the same (country, sector) schema
     # without needing NULLs -- country totals get sector="ALL", and vice versa.
