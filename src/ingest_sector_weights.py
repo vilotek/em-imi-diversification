@@ -14,7 +14,7 @@ from db import get_engine
 
 ENGINE = get_engine()
 
-TICKER = "IS3N.DE"
+TICKER = "EIMI.L"
 INSTRUMENT_ID = 1
 
 

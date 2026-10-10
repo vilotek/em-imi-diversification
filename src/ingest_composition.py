@@ -10,7 +10,7 @@ sidesteps that entirely.
 Usage:
     1. Download the fund's holdings CSV from ishares.com.
     2. Save it into data/raw/.
-    3. python src/ingest_composition.py data/raw/<file>.csv
+    3. python src/ingest_composition.py ../data/raw/<file>.csv
 """
 
 import sys

@@ -7,7 +7,7 @@ import os
 
 import pandas as pd
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 load_dotenv()
 
@@ -24,4 +24,5 @@ def run_query(sql_path: str, engine=None) -> pd.DataFrame:
     engine = engine or get_engine()
     with open(sql_path, "r", encoding="utf-8") as f:
         query = f.read()
-    return pd.read_sql(query, engine)
+    with engine.connect() as connection:
+        return pd.read_sql(text(query), connection)
