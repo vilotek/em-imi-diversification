@@ -1,4 +1,4 @@
--- Pełne dane cenowe wraz z tickerem -- baza pod dalsze przekształcenia w pandas
+
 SELECT
     i.ticker,
     p.instrument_id,

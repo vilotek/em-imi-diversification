@@ -1,5 +1,4 @@
--- Odstępy między kolejnymi sesjami większe niż 5 dni (zwykły weekend to max 3)
--- -- kandydaci na brakujące dane albo nietypowe przerwy w notowaniach.
+
 WITH gaps AS (
     SELECT
         i.ticker,
