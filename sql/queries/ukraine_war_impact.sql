@@ -6,7 +6,7 @@ WITH ranked AS (
         ROUND((r.log_return * 100)::numeric, 2) AS move_pct,
         ROW_NUMBER() OVER (
             PARTITION BY i.ticker
-            ORDER BY r.log_return DESC
+            ORDER BY abs(r.log_return) DESC
         ) AS rank
     FROM v_returns_daily r
     JOIN instruments i ON i.instrument_id = r.instrument_id

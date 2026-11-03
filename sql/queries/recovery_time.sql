@@ -31,7 +31,7 @@ troughs AS (
     JOIN prices_daily p 
         ON p.instrument_id = pk.instrument_id 
         AND p.trade_date >= pk.date_start 
-        AND p.trade_date <= (pk.date_end + INTERVAL '1 year')::date
+        AND p.trade_date <= pk.date_end
     ORDER BY pk.event_name, pk.instrument_id, p.adj_close ASC, p.trade_date ASC
 ),
 

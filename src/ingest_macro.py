@@ -5,7 +5,6 @@ already in the database.
 
 Requires a free FRED API key. Register at:
 https://fred.stlouisfed.org/docs/api/api_key.html
-Add it to .env as FRED_API_KEY=your_key_here
 
 Usage: python src/ingest_macro.py
 """

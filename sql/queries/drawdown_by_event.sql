@@ -17,12 +17,7 @@ drawdowns AS (
             PARTITION BY ticker
             ORDER BY trade_date
             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-        ) AS peak_price,
-        (adj_close / MAX(adj_close) OVER (
-            PARTITION BY ticker
-            ORDER BY trade_date
-            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-        ) - 1) * 100 AS drawdown_pct
+        ) AS all_time_peak
     FROM daily_prices
 ),
 event_drawdowns AS (
@@ -30,11 +25,20 @@ event_drawdowns AS (
         e.event_name,
         d.ticker,
         d.trade_date,
-        d.drawdown_pct,
-        ROW_NUMBER() OVER (
+        d.adj_close,
+
+        (d.adj_close / d.all_time_peak - 1) * 100 AS dd_from_ath,
+
+        MAX(d.adj_close) OVER (
             PARTITION BY e.event_name, d.ticker
-            ORDER BY d.drawdown_pct ASC 
-        ) AS rn
+            ORDER BY d.trade_date
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) AS peak_in_window,
+        (d.adj_close / MAX(d.adj_close) OVER (
+            PARTITION BY e.event_name, d.ticker
+            ORDER BY d.trade_date
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) - 1) * 100 AS dd_in_window
     FROM market_events e
     JOIN drawdowns d
         ON d.trade_date BETWEEN e.date_start AND e.date_end
@@ -42,8 +46,8 @@ event_drawdowns AS (
 SELECT
     event_name,
     ticker,
-    trade_date AS trough_date,
-    ROUND(drawdown_pct::numeric, 2) AS max_drawdown_pct
+    ROUND(MIN(dd_from_ath)::numeric, 2)    AS max_dd_from_ath_pct,
+    ROUND(MIN(dd_in_window)::numeric, 2)   AS max_dd_in_window_pct
 FROM event_drawdowns
-WHERE rn = 1
+GROUP BY event_name, ticker
 ORDER BY event_name, ticker;
