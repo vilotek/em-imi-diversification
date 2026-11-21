@@ -10,6 +10,8 @@ Usage: python src/ingest_macro.py
 """
 
 import os
+import sys
+import logging
 
 import pandas as pd
 import requests
@@ -21,24 +23,33 @@ from db import get_engine
 from utils import retry, setup_logging
 
 load_dotenv()
-FRED_API_KEY = os.environ["FRED_API_KEY"]
+
+FRED_API_KEY = os.environ.get("FRED_API_KEY")
+if not FRED_API_KEY:
+    print("ERROR: FRED_API_KEY is missing from environment variables or .env file.")
+    sys.exit(1)
+
 ENGINE = get_engine()
+logger = logging.getLogger(__name__)
 
 # FRED series id -> what it is
 SERIES = {
-    "FEDFUNDS": "Effective federal funds rate (monthly)",
     "DGS10": "10-year US Treasury yield (daily)",
-    "CPIAUCSL": "US CPI, all urban consumers (monthly)",
     "VIXCLS": "CBOE Volatility Index (daily)",
-    "DTWEXBGS": "Trade-weighted US dollar index, broad (daily) -- DXY substitute",
+    "DTWEXBGS": "Trade-weighted US dollar index, broad (daily)",
 }
 
 
-def _insert_ignore_duplicates(table, conn, keys, data_iter):
-    """to_sql `method=` callable: ON CONFLICT DO NOTHING on (indicator_code, obs_date)."""
+def _upsert_on_conflict(table, conn, keys, data_iter):
+    """to_sql method=callable: ON CONFLICT DO UPDATE on (indicator_code, obs_date)."""
     data = [dict(zip(keys, row)) for row in data_iter]
+    if not data:
+        return
     stmt = insert(table.table).values(data)
-    stmt = stmt.on_conflict_do_nothing(index_elements=["indicator_code", "obs_date"])
+    update_dict = {c.name: c for c in stmt.excluded if not c.primary_key}
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["indicator_code", "obs_date"], set_=update_dict
+    )
     conn.execute(stmt)
 
 
@@ -51,10 +62,17 @@ def fetch_series(series_id: str, start: str) -> pd.DataFrame:
         "file_type": "json",
         "observation_start": start,
     }
-    resp = requests.get(url, params=params, timeout=30)
-    resp.raise_for_status()
 
-    observations = resp.json()["observations"]
+    try:
+        resp = requests.get(url, params=params, timeout=30)
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        # Raise a new error without the URL to avoid logging the API key
+        raise requests.RequestException(
+            f"FRED {series_id}: {type(e).__name__}"
+        ) from None
+
+    observations = resp.json().get("observations", [])
     if not observations:
         return pd.DataFrame(columns=["indicator_code", "obs_date", "value"])
 
@@ -62,9 +80,7 @@ def fetch_series(series_id: str, start: str) -> pd.DataFrame:
     df["value"] = pd.to_numeric(df["value"], errors="coerce")  # FRED marks gaps as "."
     df = df.dropna(subset=["value"])
     df = df.rename(columns={"date": "obs_date"})
-    df["obs_date"] = pd.to_datetime(
-        df["obs_date"]
-    )  # FRED returns dates as plain strings
+    df["obs_date"] = pd.to_datetime(df["obs_date"]).dt.date
     df["indicator_code"] = series_id
     return df[["indicator_code", "obs_date", "value"]]
 
@@ -86,7 +102,7 @@ def refresh_indicator(series_id: str) -> None:
 
     df = fetch_series(series_id, start=start)
     if df.empty:
-        print(f"{series_id}: no new data (latest in DB: {last_date})")
+        logger.info(f"{series_id}: no new data (latest in DB: {last_date})")
         return
 
     df.to_sql(
@@ -94,13 +110,13 @@ def refresh_indicator(series_id: str) -> None:
         ENGINE,
         if_exists="append",
         index=False,
-        method=_insert_ignore_duplicates,
+        method=_upsert_on_conflict,
     )
-    print(f"{series_id}: added {len(df)} rows")
+    logger.info(f"{series_id}: added/updated {len(df)} rows")
 
 
 if __name__ == "__main__":
     setup_logging()
     for series_id, description in SERIES.items():
-        print(f"--- {series_id}: {description} ---")
+        logger.info(f"--- {series_id}: {description} ---")
         refresh_indicator(series_id)

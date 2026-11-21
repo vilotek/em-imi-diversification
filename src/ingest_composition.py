@@ -10,7 +10,7 @@ sidesteps that entirely.
 Usage:
     1. Download the fund's holdings CSV from ishares.com.
     2. Save it into data/raw/.
-    3. python src/ingest_composition.py ../data/raw/<file>.csv
+    3. python src/ingest_composition.py data/raw/<file>.csv
 """
 
 import sys
@@ -40,7 +40,6 @@ def load_holdings_csv(
 
     weight_col = next(c for c in df.columns if "Weight" in c)
     country_col = next(c for c in df.columns if "Location" in c or "Country" in c)
-    sector_col = next(c for c in df.columns if "Sector" in c)
 
     df[weight_col] = df[weight_col].astype(str).str.replace(",", "")
     df[weight_col] = pd.to_numeric(df[weight_col], errors="coerce")
@@ -60,17 +59,13 @@ def load_holdings_csv(
         else:
             snapshot_date = pd.Timestamp.today().normalize()
 
-    # "ALL" is a sentinel so both rollups fit the same (country, sector) schema
-    # without needing NULLs -- country totals get sector="ALL", and vice versa.
+    # "ALL" is a sentinel instead of NULL, because a NULL in sector would
+    # not be caught by the uq_comp unique constraint.
     countries = df.groupby(country_col)[weight_col].sum().reset_index()
     countries.columns = ["country", "weight_pct"]
     countries["sector"] = "ALL"
 
-    sectors = df.groupby(sector_col)[weight_col].sum().reset_index()
-    sectors.columns = ["sector", "weight_pct"]
-    sectors["country"] = "ALL"
-
-    comp = pd.concat([countries, sectors], ignore_index=True)
+    comp = countries
     comp["instrument_id"] = instrument_id
     comp["snapshot_date"] = snapshot_date
     comp["source"] = "iShares (manual download)"
@@ -78,6 +73,22 @@ def load_holdings_csv(
     return comp[
         ["instrument_id", "snapshot_date", "country", "weight_pct", "sector", "source"]
     ]
+
+
+def save_composition(comp: pd.DataFrame, engine) -> None:
+    instrument_id = int(comp["instrument_id"].iloc[0])
+    snapshot_date = comp["snapshot_date"].iloc[0]
+    source = comp["source"].iloc[0]
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "DELETE FROM index_composition "
+                "WHERE instrument_id = :iid AND snapshot_date = :sdate AND source = :src"
+            ),
+            {"iid": instrument_id, "sdate": snapshot_date, "src": source},
+        )
+        comp.to_sql("index_composition", conn, if_exists="append", index=False)
 
 
 if __name__ == "__main__":
@@ -88,18 +99,5 @@ if __name__ == "__main__":
     comp = load_holdings_csv(sys.argv[1])
     print(comp.head(10))
 
-    instrument_id = int(comp["instrument_id"].iloc[0])
-    snapshot_date = comp["snapshot_date"].iloc[0]
-
-    # Make this safe to re-run on the same day: replace any existing snapshot
-    # for this instrument/date instead of duplicating it (and hitting uq_comp).
-    with ENGINE.begin() as conn:
-        conn.execute(
-            text(
-                "DELETE FROM index_composition WHERE instrument_id = :iid AND snapshot_date = :sdate"
-            ),
-            {"iid": instrument_id, "sdate": snapshot_date},
-        )
-
-    comp.to_sql("index_composition", ENGINE, if_exists="append", index=False)
+    save_composition(comp, ENGINE)
     print(f"Loaded {len(comp)} rows into index_composition")

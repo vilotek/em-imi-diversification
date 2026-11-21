@@ -29,9 +29,7 @@ def main() -> None:
     df["weight_pct"] = (
         df["weight_pct"] * 100
     )  # yfinance returns fractions (0-1), not percent
-    df["country"] = (
-        "ALL"  # sentinel, consistent with ingest_composition.py's convention
-    )
+    df["country"] = "ALL"
     df["instrument_id"] = INSTRUMENT_ID
     df["snapshot_date"] = pd.Timestamp.today().normalize()
     df["source"] = "yfinance funds_data"
@@ -42,18 +40,18 @@ def main() -> None:
 
     snapshot_date = df["snapshot_date"].iloc[0]
 
-    # Make this safe to re-run on the same day: replace this instrument's
-    # sector rows for today instead of duplicating them (and hitting uq_comp).
+    # Make this safe to re-run on the same day: replace this instrument
+    # sector rows for today instead of duplicating them.
     with ENGINE.begin() as conn:
         conn.execute(
             text(
                 "DELETE FROM index_composition WHERE instrument_id = :iid "
-                "AND snapshot_date = :sdate AND country = 'ALL'"
+                "AND snapshot_date = :sdate AND source = 'yfinance funds_data'"
             ),
             {"iid": INSTRUMENT_ID, "sdate": snapshot_date},
         )
+        df.to_sql("index_composition", conn, if_exists="append", index=False)
 
-    df.to_sql("index_composition", ENGINE, if_exists="append", index=False)
     print(f"Loaded {len(df)} sector rows")
     print(df)
 
