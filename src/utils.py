@@ -20,7 +20,7 @@ def setup_logging(level=logging.INFO):
         return
     logging.basicConfig(
         level=level,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        format="%(asctime)s [%(levelname)s]  %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
