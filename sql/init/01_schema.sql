@@ -24,7 +24,6 @@ CREATE TABLE prices_daily (
     CONSTRAINT uq_instrument_date UNIQUE (instrument_id, trade_date)
 );
 
-CREATE INDEX idx_prices_instrument_date ON prices_daily (instrument_id, trade_date);
 
 CREATE TABLE macro_indicators (
     indicator_id   BIGSERIAL PRIMARY KEY,
@@ -34,7 +33,7 @@ CREATE TABLE macro_indicators (
     CONSTRAINT uq_indicator_date UNIQUE (indicator_code, obs_date)
 );
 
-CREATE INDEX idx_macro_code_date ON macro_indicators (indicator_code, obs_date);
+
 
 CREATE TABLE index_composition (
     comp_id        BIGSERIAL PRIMARY KEY,

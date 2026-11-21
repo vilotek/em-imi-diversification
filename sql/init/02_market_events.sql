@@ -1,4 +1,3 @@
-ALTER TABLE market_events ADD CONSTRAINT uq_event_name UNIQUE (event_name);
 
 INSERT INTO market_events (event_name, category, date_start, date_end, description) VALUES
     ('Taper Tantrum', 'Macro/EM', '2013-05-22', '2013-08-31',
