@@ -1,5 +1,6 @@
 import yfinance as yf
 import pandas as pd
+import logging
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from utils import retry, setup_logging
@@ -7,6 +8,7 @@ from utils import retry, setup_logging
 from db import get_engine
 
 ENGINE = get_engine()
+logger = logging.getLogger(__name__)
 
 INSTRUMENTS = {
     "EIMI.L": 1,
@@ -18,40 +20,26 @@ INSTRUMENTS = {
 @retry(times=3, delay=3.0)
 def _download(ticker: str, start: str) -> pd.DataFrame:
     df = yf.download(ticker, start=start, auto_adjust=False, progress=False)
-    if df is None:
-        raise RuntimeError(f"yfinance returned None for {ticker}")
+    if df is None or df.empty:
+        raise RuntimeError(f"yfinance returned no data for {ticker}")
     return df
 
 
-def _insert_ignore_duplicates(table, conn, keys, data_iter):
-    """to_sql `method=` callable: ON CONFLICT DO NOTHING on (instrument_id, trade_date)."""
+def _upsert_on_conflict(table, conn, keys, data_iter):
     data = [dict(zip(keys, row)) for row in data_iter]
+    if not data:
+        return
     stmt = insert(table.table).values(data)
-    stmt = stmt.on_conflict_do_nothing(index_elements=["instrument_id", "trade_date"])
+    update_dict = {c.name: c for c in stmt.excluded if not c.primary_key}
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["instrument_id", "trade_date"], set_=update_dict
+    )
     conn.execute(stmt)
 
 
-def refresh_instrument(ticker: str, instrument_id: int) -> None:
-    with ENGINE.connect() as conn:
-        last_date = conn.execute(
-            text("SELECT MAX(trade_date) FROM prices_daily WHERE instrument_id = :iid"),
-            {"iid": instrument_id},
-        ).scalar()
-
-    start = (
-        (last_date + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
-        if last_date
-        else "2013-01-01"
-    )
-    if last_date and last_date >= pd.Timestamp.today().date():
-        print(f"{ticker}: already up to date (last row: {last_date})")
-        return
-
-    df = _download(ticker, start=start)
-    if df.empty:
-        print(f"{ticker}: no new data (latest in DB: {last_date})")
-        return
-
+def clean_prices(
+    df: pd.DataFrame, instrument_id: int, today, last_date=None
+) -> pd.DataFrame:
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
 
@@ -66,7 +54,10 @@ def refresh_instrument(ticker: str, instrument_id: int) -> None:
             "Volume": "volume",
         }
     )
+
+    df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.tz_localize(None).dt.date
     df["instrument_id"] = instrument_id
+
     df = df[
         [
             "instrument_id",
@@ -80,18 +71,48 @@ def refresh_instrument(ticker: str, instrument_id: int) -> None:
         ]
     ]
 
+    df = df[df["trade_date"] < today]
+
+    if last_date:
+        df = df[df["trade_date"] > last_date]
+
     before = len(df)
     df = df.dropna(subset=["close_price", "adj_close"])
     dropped = before - len(df)
     if dropped:
-        print(
-            print(
-                f"{ticker}: skipped {dropped} incomplete rows (likely an open session)"
-            )
-        )
+        logger.warning(f"skipped {dropped} incomplete rows (likely an open session)")
+    return df
+
+
+def refresh_instrument(ticker: str, instrument_id: int) -> None:
+    with ENGINE.connect() as conn:
+        last_date = conn.execute(
+            text("SELECT MAX(trade_date) FROM prices_daily WHERE instrument_id = :iid"),
+            {"iid": instrument_id},
+        ).scalar()
+
+    today = pd.Timestamp.now(tz="UTC").normalize().tz_localize(None).date()
+
+    start = (
+        (last_date + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        if last_date
+        else "2013-01-01"
+    )
+
+    if last_date and last_date >= today:
+        logger.info(f"{ticker}: already up to date (last row: {last_date})")
+        return
+
+    try:
+        df = _download(ticker, start=start)
+    except Exception as e:
+        logger.error(f"{ticker}: failed to download after retries. {e}")
+        return
+
+    df = clean_prices(df, instrument_id, today, last_date)
 
     if df.empty:
-        print(f"{ticker}: no complete rows left after filtering")
+        logger.info(f"{ticker}: no complete rows left after filtering")
         return
 
     df.to_sql(
@@ -99,16 +120,12 @@ def refresh_instrument(ticker: str, instrument_id: int) -> None:
         ENGINE,
         if_exists="append",
         index=False,
-        method=_insert_ignore_duplicates,
+        method=_upsert_on_conflict,
     )
-    print(f"{ticker}: added {len(df)} new rows")
-
-
-def refresh_materialized_views() -> None:
-    pass
+    logger.info(f"{ticker}: added/updated {len(df)} rows")
 
 
 if __name__ == "__main__":
+    setup_logging()
     for ticker, instrument_id in INSTRUMENTS.items():
         refresh_instrument(ticker, instrument_id)
-    refresh_materialized_views()
