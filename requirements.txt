@@ -1,0 +1,15 @@
+pandas
+numpy
+sqlalchemy
+pg8000
+python-dotenv
+yfinance
+matplotlib
+statsmodels
+jupyter
+seaborn
+scipy
+pathlib
+requests
+pytest
+ipykernel
