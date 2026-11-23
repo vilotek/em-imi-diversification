@@ -10,4 +10,8 @@ venv/
 .idea/
 
 outputs/*
+!outputs/country_weights.png
+!outputs/drawdown_history.png
+!outputs/macro_correlations.png
+!outputs/ukraine_vs_covid_shape.png
 !outputs/.gitkeep
